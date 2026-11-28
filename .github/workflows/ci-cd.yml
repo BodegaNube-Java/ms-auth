@@ -130,6 +130,8 @@ jobs:
   deploy:
     name: CD - desplegar en Docker Swarm
     needs: package
+    # Solo despliega cuando infra habilite el Swarm
+    if: vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment: production
     env:
