@@ -61,7 +61,12 @@ cmd_secrets() {
       continue
     fi
     valor="${!var:-}"
-    if [[ -z "${valor}" ]]; then
+        if [[ -z "${valor}" ]]; then
+      # Sin terminal (pipeline por SSH) no hay a quien preguntar: fallar claro
+      if [[ ! -t 0 ]]; then
+        echo "Error: falta la variable ${var} para crear ${nombre}" >&2
+        exit 1
+      fi
       read -rsp "Valor para ${nombre} (${var}): " valor
       echo
     fi
