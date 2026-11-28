@@ -347,14 +347,91 @@ Los commits siguen el formato `tipo(alcance): descripción`, por ejemplo
 | Borrar todo y partir de cero | `docker compose down -v` |
 | Entrar a la BD | `docker exec -it auth-db psql -U postgres -d auth_db` |
 
+## Despliegue en Docker Swarm
+
+El stack está definido en `docker-stack.yml` (ms-auth + PostgreSQL) y se administra con `scripts/swarm.sh`. Se despliega como el stack `bodeganube-auth`, separado de los demás microservicios, para que cada uno se actualice y revierta por su cuenta.
+
+> `docker-compose.yml` es solo para levantar la BD en local. Para Swarm se usa `docker-stack.yml`.
+
+### 1. Crear el clúster
+
+En el nodo manager:
+
+```bash
+./scripts/swarm.sh init <ip-privada-del-manager>
+```
+
+### 2. Añadir nodos
+
+En el manager, obtener el comando de unión:
+
+```bash
+./scripts/swarm.sh token worker    # o: token manager
+```
+
+Ejecutar en cada nodo nuevo el comando que imprime (`docker swarm join --token ... <ip>:2377`) y verificar con:
+
+```bash
+./scripts/swarm.sh status
+```
+
+Puertos que deben estar abiertos entre nodos: `2377/tcp` (gestión del clúster), `7946/tcp+udp` (descubrimiento de nodos) y `4789/udp` (red overlay).
+
+### 3. Crear los secrets (solo la primera vez)
+
+```bash
+export JWT_SECRET="$(openssl rand -base64 48)"
+./scripts/swarm.sh secrets
+```
+
+Crea `auth_db_password` y `auth_jwt_secret`. Toma los valores de las variables `DB_PASSWORD` y `JWT_SECRET`, o los pide por consola sin mostrarlos. Quedan cifrados en el clúster y se montan en `/run/secrets/` solo dentro del contenedor. Spring los lee con `configtree`.
+
+`JWT_SECRET` debe tener al menos 32 caracteres: con menos, la app no arranca (`WeakKeyException`).
+
+### 4. Desplegar o actualizar
+
+```bash
+./scripts/swarm.sh deploy ghcr.io/bodeganube-java/ms-auth:1.0.0
+```
+
+La actualización es *rolling*: reemplaza una réplica a la vez, levanta la nueva antes de bajar la anterior y, si la nueva no pasa el healthcheck, vuelve sola a la versión previa. Flyway aplica las migraciones al arrancar; si varias réplicas arrancan a la vez, una migra y las demás esperan.
+
+### 5. Escalar
+
+```bash
+./scripts/swarm.sh scale 4
+docker service ls
+```
+
+### 6. Revertir a la versión anterior
+
+```bash
+./scripts/swarm.sh rollback
+```
+
+### Decisiones de diseño del clúster
+
+| Decisión | Motivo |
+|---|---|
+| 2 réplicas, `order: start-first` | Disponibilidad: si una réplica cae o se actualiza, la otra sigue atendiendo |
+| `failure_action: rollback` + `monitor: 30s` | Mantenibilidad: un despliegue fallido vuelve solo a la versión anterior |
+| Routing mesh en el puerto 8081 | Escalabilidad: cualquier nodo recibe tráfico y Swarm lo reparte entre réplicas |
+| Límites de 0.5 CPU y 512 MB | Una réplica no satura el nodo; la JVM usa el 75 % del límite |
+| PostgreSQL fijado al manager | Su volumen es local a ese nodo; así siempre encuentra sus datos |
+| Docker secrets | Las credenciales no quedan en el repo, en el compose ni en `docker inspect` |
+
 ## Estructura del repositorio
 
 ```
 ms-auth/
 ├── src/main/java/cl/duoc/ms_auth/   controller, service, repository, model, dto, security, config, exception
-├── src/main/resources/              application.properties
+├── src/main/resources/              application.properties, application-dev.properties
+│   └── db/migration/                migraciones de Flyway
 ├── src/test/java/...                tests
-├── docker-compose.yml               base de datos PostgreSQL
+├── scripts/swarm.sh                 administración del clúster Swarm
+├── Dockerfile                       imagen multi-etapa, Alpine, usuario no root
+├── docker-stack.yml                 stack para Docker Swarm
+├── docker-compose.yml               base de datos PostgreSQL local
 ├── .env.example                     variables de entorno de ejemplo
 ├── pom.xml
 └── README.md

@@ -9,3 +9,5 @@ target/
 .env.*
 *.md
 docker-compose*.yml
+docker-stack.yml
+scripts/
