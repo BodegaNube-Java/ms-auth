@@ -30,8 +30,10 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public LoginResponse login(LoginRequest request) {
-        Usuario usuario = usuarioRepository.findByEmail(request.email())
-                .orElseThrow(() -> CredencialesInvalidasException.emailNoRegistrado(request.email()));
+        // Mismo formato que en el registro
+        String email = request.email().trim().toLowerCase();
+        Usuario usuario = usuarioRepository.findByEmail(email)
+                .orElseThrow(() -> CredencialesInvalidasException.emailNoRegistrado(email));
 
         if (Boolean.FALSE.equals(usuario.getActivo())) {
             throw CredencialesInvalidasException.usuarioInactivo(usuario.getId());
