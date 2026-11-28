@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: ms-auth
   description: Microservicio de autenticación y usuarios de BodegaNube.
-  version: 0.0.1
+  version: 1.0.0
 servers:
   - url: /auth
 paths:
