@@ -4,27 +4,186 @@ info:
   description: Microservicio de autenticación y usuarios de BodegaNube.
   version: 1.0.0
 servers:
-  - url: /auth
+  - url: http://localhost:8081
+    description: Local
+tags:
+  - name: auth
 paths:
-  /login:
+  /api/v1/auth/registro:
     post:
+      tags: [auth]
+      summary: Registra un usuario nuevo con rol COMERCIO.
+      description: El rol y el comercioId los asigna el servidor, nunca el cliente.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegistroRequest"
+      responses:
+        "201":
+          description: Usuario creado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsuarioResponse"
+        "400":
+          description: Datos inválidos.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorValidacion"
+        "409":
+          description: El email ya está registrado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/v1/auth/login:
+    post:
+      tags: [auth]
       summary: Autentica un usuario y retorna un token JWT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
       responses:
         "200":
           description: Login exitoso.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+        "400":
+          description: Datos inválidos.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorValidacion"
         "401":
-          description: Credenciales inválidas.
-  /usuarios/me:
+          description: Credenciales inválidas o usuario inactivo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
+  /api/v1/auth/me:
     get:
+      tags: [auth]
       summary: Retorna el usuario autenticado y su rol.
       security:
         - bearerAuth: []
       responses:
         "200":
           description: Usuario autenticado.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UsuarioResponse"
+        "400":
+          description: Falta el header Authorization.
+        "401":
+          description: Token inválido, expirado o el usuario ya no existe.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+
+  schemas:
+    RegistroRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: tienda@bodeganube.cl
+        password:
+          type: string
+          minLength: 8
+          maxLength: 72
+          example: claveSegura123
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          example: tienda@bodeganube.cl
+        password:
+          type: string
+          example: claveSegura123
+
+    LoginResponse:
+      type: object
+      properties:
+        token:
+          type: string
+          example: eyJhbGciOiJIUzI1NiJ9...
+        tipo:
+          type: string
+          example: Bearer
+        expiraEnSegundos:
+          type: integer
+          format: int64
+          example: 28800
+
+    UsuarioResponse:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        rol:
+          type: string
+          enum: [COMERCIO, OPERARIO]
+        comercioId:
+          type: string
+          format: uuid
+
+    Error:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+          example: 401
+        error:
+          type: string
+          example: Credenciales invalidas
+
+    ErrorValidacion:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        status:
+          type: integer
+          example: 400
+        error:
+          type: string
+          example: Datos invalidos
+        detalles:
+          type: object
+          additionalProperties:
+            type: string
+          example:
+            email: El formato del email no es valido
