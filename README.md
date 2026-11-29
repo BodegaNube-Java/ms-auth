@@ -8,7 +8,7 @@ de Soluciones nativas en Nube* (JVY0101).
 
 - **Registrar** comercios (rol `COMERCIO`).
 - **Autenticar** usuarios con email y clave, y entregar un **JWT**.
-- **Validar un token** y devolver quién es el usuario y qué rol tiene (`/auth/me`).
+- **Validar un token** y devolver quién es el usuario y qué rol tiene (`/api/v1/auth/me`).
 
 El API Gateway usa este servicio para decidir quién puede llamar al resto de los
 microservicios. Los demás servicios no guardan usuarios ni claves.
@@ -106,7 +106,7 @@ Hay dos formas.
 **A) Registrando un comercio por la API (recomendado):**
 
 ```http
-POST http://localhost:8081/auth/registro
+POST http://localhost:8081/api/v1/auth/registro
 Content-Type: application/json
 
 { "email": "tienda@ejemplo.cl", "password": "clave12345" }
@@ -138,7 +138,7 @@ Archivo `src/main/resources/application.properties`:
 | `spring.datasource.url` | `${DB_URL:jdbc:postgresql://127.0.0.1:5434/auth_db}` | Conexión a la BD (variable opcional) |
 | `spring.datasource.username` | `${DB_USER:postgres}` | Usuario (variable de entorno) |
 | `spring.datasource.password` | `${DB_PASSWORD}` | Clave (obligatoria, sin valor por defecto) |
-| `spring.jpa.hibernate.ddl-auto` | `update` | Crea/actualiza tablas |
+| `spring.jpa.hibernate.ddl-auto` | `validate` | Solo verifica que las entidades calcen con el esquema (lo crea Flyway) |
 | `app.jwt.secret` | `${JWT_SECRET}` | Secreto para firmar el JWT (obligatorio, mínimo 32 caracteres) |
 | `app.jwt.expiracion-ms` | `28800000` | Duración del token: 8 horas |
 
@@ -156,6 +156,36 @@ $env:DB_URL="jdbc:postgresql://127.0.0.1:5432/auth_db"
 
 > Ningún secreto vive en el repositorio: solo en el `.env` local o en las variables del
 > entorno de despliegue.
+
+### Manejo del `JWT_SECRET`
+
+| Ambiente | Dónde vive el valor | Quién lo define |
+|---|---|---|
+| Local (`mvnw`) | `.env` de cada integrante | Cada uno pone el suyo |
+| Swarm local | Docker secret `auth_jwt_secret` del Docker de cada uno | `./scripts/swarm.sh secrets` |
+| Nube | GitHub → Settings → Environments → `production` → `JWT_SECRET` | El pipeline lo carga en el Swarm |
+
+- **Cada integrante usa su propio secreto en local.** Al clonar el repo no hace falta el
+  valor de otro: basta con uno cualquiera de al menos 32 caracteres
+  (`openssl rand -base64 48`).
+- **En la nube nadie lo necesita en su PC.** El pipeline lo toma del environment
+  `production` y lo crea como Docker secret en el clúster.
+- **Quien valide los tokens debe usar el mismo valor.** El authorizer del API Gateway (o
+  cualquier servicio que verifique el JWT) necesita exactamente el mismo `JWT_SECRET` que
+  ms-auth en ese ambiente. Se comparte por un canal seguro, nunca en el repositorio.
+- **No rota automáticamente.** `swarm.sh secrets` no reemplaza un secret que ya existe.
+  Para cambiarlo:
+
+  ```bash
+  docker stack rm bodeganube-auth
+  docker secret rm auth_jwt_secret
+  export JWT_SECRET="$(openssl rand -base64 48)"
+  ./scripts/swarm.sh secrets
+  ./scripts/swarm.sh deploy <imagen:tag>
+  ```
+
+  Al cambiarlo, todos los tokens emitidos dejan de ser válidos y los usuarios deben
+  iniciar sesión de nuevo. Actualiza también el valor en GitHub y en el authorizer.
 
 ## Arquitectura (CSR)
 
@@ -202,16 +232,16 @@ Base URL: `http://localhost:8081`
 
 | Método | Ruta | Descripción | Éxito |
 |---|---|---|---|
-| `POST` | `/auth/registro` | Registra un comercio | `201` |
-| `POST` | `/auth/login` | Autentica y entrega el JWT | `200` |
-| `GET` | `/auth/me` | Valida el token y devuelve el usuario | `200` |
+| `POST` | `/api/v1/auth/registro` | Registra un comercio | `201` |
+| `POST` | `/api/v1/auth/login` | Autentica y entrega el JWT | `200` |
+| `GET` | `/api/v1/auth/me` | Valida el token y devuelve el usuario | `200` |
 
 ### Ejemplos
 
 **Registro**
 
 ```http
-POST /auth/registro
+POST /api/v1/auth/registro
 Content-Type: application/json
 
 { "email": "tienda@ejemplo.cl", "password": "clave12345" }
@@ -226,7 +256,7 @@ Respuesta `201` (sin `passwordHash`):
 **Login**
 
 ```http
-POST /auth/login
+POST /api/v1/auth/login
 Content-Type: application/json
 
 { "email": "operario@bodeganube.cl", "password": "password123" }
@@ -241,7 +271,7 @@ Respuesta `200`:
 **Usuario actual**
 
 ```http
-GET /auth/me
+GET /api/v1/auth/me
 Authorization: Bearer <TOKEN>
 ```
 
@@ -257,15 +287,15 @@ Authorization: Bearer <TOKEN>
 
 ## Probar con Postman
 
-1. `POST /auth/registro` con un comercio nuevo → `201`.
-2. `POST /auth/login` con ese comercio → `200` y copia el `token`.
-3. `GET /auth/me` con el header `Authorization: Bearer <token>` → `200` con email y rol.
+1. `POST /api/v1/auth/registro` con un comercio nuevo → `201`.
+2. `POST /api/v1/auth/login` con ese comercio → `200` y copia el `token`.
+3. `GET /api/v1/auth/me` con el header `Authorization: Bearer <token>` → `200` con email y rol.
 4. Casos de error:
    - Login con clave incorrecta → `401` `"Credenciales invalidas"`.
    - Login con un email que no existe → `401` con **el mismo** mensaje.
    - Registro con un email repetido → `409`.
    - Registro con clave de 5 caracteres → `400`.
-   - `/auth/me` sin header o con un token alterado → `401`.
+   - `/api/v1/auth/me` sin header o con un token alterado → `401`.
 
 Verificación directa en la BD (se ve el hash BCrypt, no la clave):
 
