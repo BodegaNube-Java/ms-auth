@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 
 # Etapa 1: compilar y separar el jar en capas
-FROM maven:3.9-eclipse-temurin-21-alpine AS build
+# Imagen base fijada por digest (3.9-eclipse-temurin-21-alpine al 2026-11-28)
+FROM maven:3.9-eclipse-temurin-21-alpine@sha256:308cba8b638ed7e4658cea3f8399066219466211c805f6d5728c3c9c7614661b AS build
 WORKDIR /app
 
 COPY pom.xml .
@@ -14,7 +15,8 @@ RUN cp target/*.jar application.jar \
     && java -Djarmode=tools -jar application.jar extract --layers --destination extracted
 
 # Etapa 2: imagen final liviana
-FROM eclipse-temurin:21-jre-alpine
+# Imagen base fijada por digest (21-jre-alpine al 2026-11-28)
+FROM eclipse-temurin:21-jre-alpine@sha256:5d7689f47d670aca766b9503a70bccc2d73b4eb9221ae8f714ae958313c4ce70
 WORKDIR /app
 
 RUN addgroup -S app && adduser -S app -G app
