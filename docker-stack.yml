@@ -64,7 +64,8 @@ services:
         constraints:
           - node.role == manager  # fija la BD al manager para que siempre encuentre su volumen
       restart_policy:
-        condition: on-failure
+        condition: any         # reinicia tambien tras apagado limpio del nodo (exit 0)
+        delay: 5s
 
 networks:
   backend:
